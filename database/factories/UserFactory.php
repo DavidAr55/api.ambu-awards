@@ -14,8 +14,7 @@ class UserFactory extends Factory
     {
         return [
             'full_name' => fake()->name(),
-            'email' => fake()->unique()->safeEmail(),
-            'password' => 'password',
+            'employee_number' => (string) fake()->unique()->numberBetween(1000, 9999),
             'role' => 'user',
         ];
     }

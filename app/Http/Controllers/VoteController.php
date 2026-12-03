@@ -35,9 +35,13 @@ class VoteController extends Controller
 
         $user = $request->user();
 
+        if (Nominee::where('category_id', $data['category_id'])->where('user_id', $user->id)->exists()) {
+            throw ValidationException::withMessages(['category_id' => 'Estás nominado en esta categoría, no puedes votar en ella']);
+        }
+
         Vote::updateOrCreate(
             ['category_id' => $data['category_id'], 'user_id' => $user->id],
-            ['nominee_id' => $data['nominee_id'], 'voter_name' => $user->full_name ?: $user->email],
+            ['nominee_id' => $data['nominee_id'], 'voter_name' => $user->full_name],
         );
 
         return response()->json($data);

@@ -10,7 +10,7 @@ class EnsureAdmin
 {
     public function handle(Request $request, Closure $next): Response
     {
-        abort_unless($request->user()?->isAdmin(), 403, 'Admins only');
+        abort_unless($request->user()?->isAdmin(), 403, 'Solo para administradores');
 
         return $next($request);
     }

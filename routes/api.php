@@ -3,12 +3,11 @@
 use App\Http\Controllers\Admin;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\BoardController;
-use App\Http\Controllers\NomineeController;
+use App\Http\Controllers\UserController;
 use App\Http\Controllers\VoteController;
 use Illuminate\Support\Facades\Route;
 
-Route::post('register', [AuthController::class, 'register']);
-Route::post('login', [AuthController::class, 'login']);
+Route::post('login', [AuthController::class, 'login'])->middleware('throttle:30,1');
 
 Route::get('board', [BoardController::class, 'board']);
 Route::get('results', [BoardController::class, 'results']);
@@ -19,9 +18,10 @@ Route::middleware('auth:sanctum')->group(function () {
 
     Route::get('votes/mine', [VoteController::class, 'mine']);
     Route::post('votes', [VoteController::class, 'store']);
-    Route::post('nominees', [NomineeController::class, 'nominate']);
 
+    // Organizers (the admin role) manage the ballot; every signed-in user can vote.
     Route::middleware('admin')->prefix('admin')->group(function () {
+        Route::get('users', [UserController::class, 'index']);
         Route::put('ceremony', [Admin\CeremonyController::class, 'update']);
         Route::apiResource('categories', Admin\CategoryController::class)->only(['store', 'update', 'destroy']);
         Route::apiResource('nominees', Admin\NomineeController::class)->only(['store', 'update', 'destroy']);

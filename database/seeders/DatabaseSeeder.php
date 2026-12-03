@@ -15,7 +15,7 @@ class DatabaseSeeder extends Seeder
             'event_date' => now()->addDays(30),
         ]);
 
-        Category::create(['title' => 'Best Procrastinator', 'emoji' => '😴', 'description' => 'Awarded to the master of tomorrow.', 'order' => 0]);
-        Category::create(['title' => 'Most Likely to Be Late', 'emoji' => '⏰', 'description' => 'Never on time, always with an excuse.', 'order' => 1]);
+        Category::create(['title' => 'El Rey del Mañana', 'emoji' => '😴', 'description' => 'Para quien siempre lo deja todo para después.', 'order' => 0]);
+        Category::create(['title' => 'El Eterno Impuntual', 'emoji' => '⏰', 'description' => 'Nunca llega a tiempo y siempre trae una excusa.', 'order' => 1]);
     }
 }

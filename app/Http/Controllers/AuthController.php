@@ -5,43 +5,27 @@ namespace App\Http\Controllers;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
 
 class AuthController extends Controller
 {
-    public function register(Request $request): JsonResponse
-    {
-        $data = $request->validate([
-            'email' => ['required', 'email', 'max:255', 'unique:users,email'],
-            'password' => ['required', 'string', 'min:6'],
-        ]);
-
-        $user = User::create([
-            'email' => $data['email'],
-            'password' => $data['password'],
-            'full_name' => str($data['email'])->before('@')->toString(),
-            // The first account created becomes the admin.
-            'role' => User::count() === 0 ? 'admin' : 'user',
-        ]);
-
-        return $this->authenticated($user, 201);
-    }
-
+    /** Only employees already on the list can sign in, using their employee number. */
     public function login(Request $request): JsonResponse
     {
         $data = $request->validate([
-            'email' => ['required', 'email'],
-            'password' => ['required', 'string'],
+            'employee_number' => ['required', 'string', 'regex:/^\d{1,10}$/'],
         ]);
 
-        $user = User::where('email', $data['email'])->first();
+        $user = User::where('employee_number', $data['employee_number'])->first();
 
-        if (! $user || ! Hash::check($data['password'], $user->password)) {
-            throw ValidationException::withMessages(['email' => 'Invalid email or password']);
+        if (! $user) {
+            throw ValidationException::withMessages(['employee_number' => 'Ese número de empleado no está en la lista']);
         }
 
-        return $this->authenticated($user);
+        return response()->json([
+            'user' => $user->toPublic(),
+            'token' => $user->createToken('api')->plainTextToken,
+        ]);
     }
 
     public function logout(Request $request): JsonResponse
@@ -54,13 +38,5 @@ class AuthController extends Controller
     public function me(Request $request): JsonResponse
     {
         return response()->json(['user' => $request->user()->toPublic()]);
-    }
-
-    private function authenticated(User $user, int $status = 200): JsonResponse
-    {
-        return response()->json([
-            'user' => $user->toPublic(),
-            'token' => $user->createToken('api')->plainTextToken,
-        ], $status);
     }
 }

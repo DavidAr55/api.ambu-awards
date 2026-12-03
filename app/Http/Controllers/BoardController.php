@@ -69,6 +69,7 @@ class BoardController extends Controller
                 'description' => $category->description ?? '',
                 'nominees' => $category->nominees->map(fn (Nominee $nominee) => [
                     'id' => $nominee->id,
+                    'user_id' => $nominee->user_id,
                     'name' => $nominee->name,
                     'reason' => $nominee->reason ?? '',
                     'photo_url' => $nominee->photo_url ?? '',

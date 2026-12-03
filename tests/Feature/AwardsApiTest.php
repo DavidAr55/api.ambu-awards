@@ -6,21 +6,18 @@ use App\Models\Nominee;
 use App\Models\User;
 use Laravel\Sanctum\Sanctum;
 
-it('makes the first registered user an admin and the rest regular users', function () {
-    $first = $this->postJson('/api/register', ['email' => 'a@example.com', 'password' => 'secret1']);
-    $second = $this->postJson('/api/register', ['email' => 'b@example.com', 'password' => 'secret1']);
+it('signs in a listed employee with just the employee number', function () {
+    User::factory()->create(['employee_number' => '5001']);
 
-    $first->assertCreated()->assertJsonPath('user.role', 'admin')->assertJsonStructure(['token']);
-    $second->assertCreated()->assertJsonPath('user.role', 'user');
+    $this->postJson('/api/login', ['employee_number' => '5001'])
+        ->assertOk()->assertJsonPath('user.employee_number', '5001')->assertJsonStructure(['token']);
 });
 
-it('logs in with valid credentials and rejects invalid ones', function () {
-    User::factory()->create(['email' => 'a@example.com', 'password' => 'secret1']);
+it('rejects unknown employee numbers and offers no public registration', function () {
+    $this->postJson('/api/login', ['employee_number' => '9999'])->assertUnprocessable();
+    $this->postJson('/api/register', ['employee_number' => '9999'])->assertNotFound();
 
-    $this->postJson('/api/login', ['email' => 'a@example.com', 'password' => 'secret1'])
-        ->assertOk()->assertJsonStructure(['token', 'user']);
-    $this->postJson('/api/login', ['email' => 'a@example.com', 'password' => 'wrong'])
-        ->assertUnprocessable();
+    expect(User::count())->toBe(0);
 });
 
 it('lets a user change their vote but keeps a single vote per category', function () {
@@ -49,13 +46,65 @@ it('rejects votes for nominees of another category and when voting is closed', f
 
 it('limits nominations to four per category', function () {
     $category = Category::create(['title' => 'Best', 'order' => 0]);
-    Sanctum::actingAs(User::factory()->create());
+    Sanctum::actingAs(User::factory()->admin()->create());
 
-    foreach (range(1, 4) as $i) {
-        $this->postJson('/api/nominees', ['category_id' => $category->id, 'name' => "N$i"])->assertCreated();
+    foreach (User::factory(4)->create() as $user) {
+        $this->postJson('/api/admin/nominees', ['category_id' => $category->id, 'user_id' => $user->id])->assertCreated();
     }
 
-    $this->postJson('/api/nominees', ['category_id' => $category->id, 'name' => 'N5'])->assertUnprocessable();
+    $this->postJson('/api/admin/nominees', ['category_id' => $category->id, 'user_id' => User::factory()->create()->id])
+        ->assertUnprocessable();
+});
+
+it('only nominates registered users, once per category, using their name', function () {
+    $category = Category::create(['title' => 'Best', 'order' => 0]);
+    $user = User::factory()->admin()->create(['full_name' => 'Ana Prueba']);
+    Sanctum::actingAs($user);
+
+    $this->postJson('/api/admin/nominees', ['category_id' => $category->id, 'name' => 'Nobody'])->assertUnprocessable();
+    $this->postJson('/api/admin/nominees', ['category_id' => $category->id, 'user_id' => 999999])->assertUnprocessable();
+    $this->postJson('/api/admin/nominees', ['category_id' => $category->id, 'user_id' => $user->id, 'name' => 'Fake'])
+        ->assertCreated()->assertJsonPath('name', 'Ana Prueba');
+    $this->postJson('/api/admin/nominees', ['category_id' => $category->id, 'user_id' => $user->id])->assertUnprocessable();
+});
+
+it('stops nominees from voting in their category but not in others', function () {
+    $own = Category::create(['title' => 'Own', 'order' => 0]);
+    $other = Category::create(['title' => 'Other', 'order' => 1]);
+    $rival = Nominee::create(['category_id' => $own->id, 'user_id' => User::factory()->create()->id]);
+    $elsewhere = Nominee::create(['category_id' => $other->id, 'user_id' => User::factory()->create()->id]);
+    Sanctum::actingAs($voter = User::factory()->create());
+    $this->postJson('/api/votes', ['category_id' => $own->id, 'nominee_id' => $rival->id])->assertOk();
+
+    Nominee::create(['category_id' => $own->id, 'user_id' => $voter->id]);
+
+    $this->getJson('/api/votes/mine')->assertExactJson([]);
+    $this->postJson('/api/votes', ['category_id' => $own->id, 'nominee_id' => $rival->id])->assertUnprocessable();
+    $this->postJson('/api/votes', ['category_id' => $other->id, 'nominee_id' => $elsewhere->id])->assertOk();
+});
+
+it('lists users to organizers only, without their employee numbers', function () {
+    $this->getJson('/api/admin/users')->assertUnauthorized();
+
+    Sanctum::actingAs(User::factory()->create());
+    $this->getJson('/api/admin/users')->assertForbidden();
+
+    Sanctum::actingAs(User::factory()->admin()->create());
+    $this->getJson('/api/admin/users')->assertOk()->assertJsonCount(2, 'users')->assertJsonMissingPath('users.0.employee_number');
+});
+
+it('lets voters only vote, while organizers can also vote', function () {
+    $category = Category::create(['title' => 'Best', 'order' => 0]);
+    $nominee = Nominee::create(['category_id' => $category->id, 'name' => 'A']);
+    $vote = ['category_id' => $category->id, 'nominee_id' => $nominee->id];
+
+    Sanctum::actingAs($voter = User::factory()->create());
+    $this->postJson('/api/votes', $vote)->assertOk();
+    $this->postJson('/api/admin/categories', ['title' => 'X', 'order' => 1])->assertForbidden();
+    $this->postJson('/api/admin/nominees', ['category_id' => $category->id, 'user_id' => $voter->id])->assertForbidden();
+
+    Sanctum::actingAs(User::factory()->admin()->create());
+    $this->postJson('/api/votes', $vote)->assertOk();
 });
 
 it('keeps results sealed for regular users until revealed', function () {
