@@ -30,7 +30,7 @@ class BoardController extends Controller
             'mode' => $mode,
             'revealed' => (bool) $ceremony?->revealed,
             'eventDate' => $ceremony?->event_date,
-            'title' => $ceremony?->title ?? 'Los Oscares',
+            'title' => $ceremony?->title ?? 'Los Felix Awords 2026',
             'totalVotes' => Vote::count(),
             'voters' => Vote::distinct('user_id')->count('user_id'),
         ];

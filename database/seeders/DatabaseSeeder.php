@@ -11,7 +11,7 @@ class DatabaseSeeder extends Seeder
     public function run(): void
     {
         Ceremony::create([
-            'title' => 'Los Oscares de la Banda',
+            'title' => 'Los Felix Awords 2026',
             'event_date' => now()->addDays(30),
         ]);
 
