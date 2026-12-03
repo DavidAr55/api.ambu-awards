@@ -29,12 +29,33 @@ class Nominee extends Model
         });
     }
 
-    /** @return array<int, mixed> Rules for the user being nominated in a category. */
-    public static function userRules(mixed $categoryId): array
+    /**
+     * Rules for a `nominees` list: the people being nominated together.
+     *
+     * @param  mixed  $categoryId  The existing category, or null when it is being created with them.
+     * @return array<string, array<int, mixed>>
+     */
+    public static function listRules(mixed $categoryId = null): array
     {
         return [
-            'required', 'integer', 'exists:users,id',
-            Rule::unique('nominees', 'user_id')->where('category_id', $categoryId),
+            'nominees' => ['array', 'max:'.Category::MAX_NOMINEES],
+            'nominees.*.user_id' => [
+                'required', 'integer', 'distinct', 'exists:users,id',
+                ...($categoryId ? [Rule::unique('nominees', 'user_id')->where('category_id', $categoryId)] : []),
+            ],
+            'nominees.*.reason' => ['nullable', 'string', 'max:180'],
+            'nominees.*.photo_url' => ['nullable', 'string', 'max:300000'],
+        ];
+    }
+
+    /** @return array<string, string> */
+    public static function listMessages(): array
+    {
+        return [
+            'nominees.required' => 'Elige a quién nominar',
+            'nominees.max' => 'Máximo cuatro nominados por categoría',
+            'nominees.*.user_id.distinct' => 'No repitas a la misma persona',
+            'nominees.*.user_id.unique' => 'Esa persona ya está nominada en esta categoría',
         ];
     }
 

@@ -3,28 +3,30 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\Category;
 use App\Models\Nominee;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class NomineeController extends Controller
 {
-    private const MAX_PER_CATEGORY = 4;
-
+    /** Nominates one or several people in a category: either all of them are added or none. */
     public function store(Request $request): JsonResponse
     {
-        $data = $request->validate([
-            'category_id' => ['required', 'uuid', 'exists:categories,id'],
-            'user_id' => Nominee::userRules($request->input('category_id')),
-            ...$this->rules(),
-        ], ['user_id.unique' => 'Esa persona ya está nominada en esta categoría']);
+        $categoryId = $request->validate(['category_id' => ['required', 'uuid', 'exists:categories,id']])['category_id'];
 
-        if (Nominee::where('category_id', $data['category_id'])->count() >= self::MAX_PER_CATEGORY) {
-            throw ValidationException::withMessages(['category_id' => 'Esta categoría ya tiene sus cuatro nominados']);
-        }
+        $rules = Nominee::listRules($categoryId);
+        array_unshift($rules['nominees'], 'required');
+        $data = $request->validate($rules, Nominee::listMessages());
 
-        return response()->json(Nominee::create($this->normalize($data)), 201);
+        $nominees = DB::transaction(
+            // The lock keeps two organizers from filling the same category past the limit.
+            fn () => Category::lockForUpdate()->findOrFail($categoryId)->addNominees($data['nominees']),
+        );
+
+        return response()->json(['nominees' => $nominees], 201);
     }
 
     public function update(Request $request, Nominee $nominee): JsonResponse
@@ -36,7 +38,17 @@ class NomineeController extends Controller
 
     public function destroy(Nominee $nominee): JsonResponse
     {
-        $nominee->delete();
+        DB::transaction(function () use ($nominee): void {
+            $category = Category::lockForUpdate()->findOrFail($nominee->category_id);
+
+            if ($category->nominees()->count() <= Category::MIN_NOMINEES) {
+                throw ValidationException::withMessages([
+                    'nominees' => 'La categoría necesita al menos dos nominados: agrega a otra persona antes de quitar esta',
+                ]);
+            }
+
+            $nominee->delete();
+        });
 
         return response()->json(['ok' => true]);
     }

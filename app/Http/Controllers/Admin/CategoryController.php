@@ -4,14 +4,27 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Category;
+use App\Models\Nominee;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class CategoryController extends Controller
 {
+    /** Creates a category together with its nominees. */
     public function store(Request $request): JsonResponse
     {
-        return response()->json(Category::create($this->validated($request)), 201);
+        $data = $this->validated($request);
+        $nominees = $request->validate(Nominee::listRules(), Nominee::listMessages())['nominees'] ?? [];
+
+        $category = DB::transaction(function () use ($data, $nominees) {
+            $category = Category::create($data);
+            $category->addNominees($nominees);
+
+            return $category;
+        });
+
+        return response()->json($category->load('nominees'), 201);
     }
 
     public function update(Request $request, Category $category): JsonResponse

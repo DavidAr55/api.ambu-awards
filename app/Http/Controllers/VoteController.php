@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Category;
 use App\Models\Ceremony;
 use App\Models\Nominee;
 use App\Models\Vote;
@@ -31,6 +32,10 @@ class VoteController extends Controller
 
         if (! Nominee::where('id', $data['nominee_id'])->where('category_id', $data['category_id'])->exists()) {
             throw ValidationException::withMessages(['nominee_id' => 'Ese nominado no pertenece a la categoría']);
+        }
+
+        if (Nominee::where('category_id', $data['category_id'])->count() < Category::MIN_NOMINEES) {
+            throw ValidationException::withMessages(['category_id' => 'Esta categoría aún no tiene suficientes nominados']);
         }
 
         $user = $request->user();
