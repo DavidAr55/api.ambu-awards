@@ -38,7 +38,7 @@ class Nominee extends Model
     public static function listRules(mixed $categoryId = null): array
     {
         return [
-            'nominees' => ['array', 'max:'.Category::MAX_NOMINEES],
+            'nominees' => ['array'],
             'nominees.*.user_id' => [
                 'required', 'integer', 'distinct', 'exists:users,id',
                 ...($categoryId ? [Rule::unique('nominees', 'user_id')->where('category_id', $categoryId)] : []),
@@ -53,7 +53,6 @@ class Nominee extends Model
     {
         return [
             'nominees.required' => 'Elige a quién nominar',
-            'nominees.max' => 'Máximo cuatro nominados por categoría',
             'nominees.*.user_id.distinct' => 'No repitas a la misma persona',
             'nominees.*.user_id.unique' => 'Esa persona ya está nominada en esta categoría',
         ];

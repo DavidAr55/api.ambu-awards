@@ -44,28 +44,28 @@ it('rejects votes for nominees of another category and when voting is closed', f
     $this->postJson('/api/votes', ['category_id' => $two->id, 'nominee_id' => $nominee->id])->assertUnprocessable();
 });
 
-it('limits nominations to four per category', function () {
+it('allows more than four nominees in a category', function () {
     $category = Category::create(['title' => 'Best', 'order' => 0]);
     Sanctum::actingAs(User::factory()->admin()->create());
 
-    $four = User::factory(4)->create()->map(fn (User $user) => ['user_id' => $user->id])->all();
-    $this->postJson('/api/admin/nominees', ['category_id' => $category->id, 'nominees' => $four])->assertCreated();
-
+    $six = User::factory(6)->create()->map(fn (User $user) => ['user_id' => $user->id])->all();
+    $this->postJson('/api/admin/nominees', ['category_id' => $category->id, 'nominees' => $six])->assertCreated();
     $this->postJson('/api/admin/nominees', ['category_id' => $category->id, 'nominees' => [['user_id' => User::factory()->create()->id]]])
-        ->assertUnprocessable();
+        ->assertCreated();
+
+    expect($category->nominees()->count())->toBe(7);
 });
 
 it('nominates several people at once, all or none', function () {
     $category = Category::create(['title' => 'Best', 'order' => 0]);
     Sanctum::actingAs(User::factory()->admin()->create());
-    [$a, $b, $c, $d, $e] = User::factory(5)->create()->all();
+    [$a, $b, $c, $d] = User::factory(4)->create()->all();
     $nominate = fn (User ...$users) => $this->postJson('/api/admin/nominees', [
         'category_id' => $category->id,
         'nominees' => array_map(fn (User $user) => ['user_id' => $user->id], $users),
     ]);
 
     $nominate($a, $b)->assertCreated()->assertJsonPath('nominees.1.order', 1);
-    $nominate($c, $d, $e)->assertUnprocessable();
     $nominate($c, $c)->assertUnprocessable();
     $nominate($c, $a)->assertUnprocessable();
     $nominate()->assertUnprocessable();
@@ -81,7 +81,7 @@ it('creates a category together with its nominees, or nothing at all', function 
         'title' => 'Best', 'order' => 0, 'nominees' => array_map(fn ($id) => ['user_id' => $id, 'reason' => 'Why'], $ids),
     ]);
 
-    $create($users->pluck('id')->all())->assertUnprocessable();
+    $create([$users[0]->id])->assertUnprocessable();
     $create([$users[0]->id, 999999])->assertUnprocessable();
     expect(Category::count())->toBe(0);
 

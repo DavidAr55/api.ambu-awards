@@ -16,15 +16,13 @@ class Category extends Model
 
     public const MIN_NOMINEES = 2;
 
-    public const MAX_NOMINEES = 4;
-
     public function nominees(): HasMany
     {
         return $this->hasMany(Nominee::class)->orderBy('order')->orderBy('name');
     }
 
     /**
-     * Appends nominees after the current ones, keeping the total within the limits.
+     * Appends nominees after the current ones, keeping the total at the minimum or above.
      * Call it inside a transaction.
      *
      * @param  array<int, array{user_id: int, reason?: ?string, photo_url?: ?string}>  $nominees
@@ -36,10 +34,6 @@ class Category extends Model
 
         if ($total < self::MIN_NOMINEES) {
             throw ValidationException::withMessages(['nominees' => 'Una categoría necesita al menos dos nominados']);
-        }
-
-        if ($total > self::MAX_NOMINEES) {
-            throw ValidationException::withMessages(['nominees' => 'Una categoría admite máximo cuatro nominados']);
         }
 
         $nextOrder = ($this->nominees()->reorder()->max('order') ?? -1) + 1;

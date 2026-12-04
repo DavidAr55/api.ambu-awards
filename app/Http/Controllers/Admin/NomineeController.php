@@ -22,7 +22,7 @@ class NomineeController extends Controller
         $data = $request->validate($rules, Nominee::listMessages());
 
         $nominees = DB::transaction(
-            // The lock keeps two organizers from filling the same category past the limit.
+            // The lock keeps two organizers from assigning the same positions in a category.
             fn () => Category::lockForUpdate()->findOrFail($categoryId)->addNominees($data['nominees']),
         );
 
