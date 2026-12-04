@@ -17,7 +17,7 @@ class NomineeController extends Controller
     {
         $categoryId = $request->validate(['category_id' => ['required', 'uuid', 'exists:categories,id']])['category_id'];
 
-        $rules = Nominee::listRules($categoryId);
+        $rules = Nominee::listRules();
         array_unshift($rules['nominees'], 'required');
         $data = $request->validate($rules, Nominee::listMessages());
 
@@ -31,7 +31,20 @@ class NomineeController extends Controller
 
     public function update(Request $request, Nominee $nominee): JsonResponse
     {
-        $nominee->update($this->normalize($request->validate($this->rules())));
+        $data = $this->normalize($request->validate($this->rules()));
+
+        // An emptied name goes back to the person's own.
+        if ($request->has('name') && $nominee->user) {
+            $data['name'] = filled($data['name'] ?? null) ? $data['name'] : Nominee::defaultName($nominee->user);
+        }
+
+        DB::transaction(function () use ($nominee, $data): void {
+            if (isset($data['name'])) {
+                Category::lockForUpdate()->findOrFail($nominee->category_id)->ensureDistinctNames([$data['name']], $nominee->id);
+            }
+
+            $nominee->update($data);
+        });
 
         return response()->json($nominee);
     }
@@ -56,6 +69,7 @@ class NomineeController extends Controller
     private function rules(): array
     {
         return [
+            'name' => ['nullable', 'string', 'max:60'],
             'reason' => ['nullable', 'string', 'max:180'],
             'photo_url' => ['nullable', 'string', 'max:300000'],
             'order' => ['nullable', 'integer', 'min:0'],

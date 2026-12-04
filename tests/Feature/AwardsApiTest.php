@@ -111,16 +111,40 @@ it('requires at least two nominees to create, keep and vote a category', functio
     $this->postJson('/api/votes', ['category_id' => $category->id, 'nominee_id' => $last->id])->assertUnprocessable();
 });
 
-it('only nominates registered users, once per category, using their name', function () {
+it('only nominates registered users, using their name unless another is given', function () {
     $category = Category::create(['title' => 'Best', 'order' => 0]);
     $user = User::factory()->admin()->create(['full_name' => 'Ana Prueba']);
     Sanctum::actingAs($user);
+    $nominate = fn (array $nominees) => $this->postJson('/api/admin/nominees', ['category_id' => $category->id, 'nominees' => $nominees]);
 
-    $this->postJson('/api/admin/nominees', ['category_id' => $category->id, 'nominees' => [['name' => 'Nobody']]])->assertUnprocessable();
-    $this->postJson('/api/admin/nominees', ['category_id' => $category->id, 'nominees' => [['user_id' => 999999]]])->assertUnprocessable();
-    $this->postJson('/api/admin/nominees', ['category_id' => $category->id, 'nominees' => [['user_id' => $user->id, 'name' => 'Fake'], ['user_id' => User::factory()->create()->id]]])
-        ->assertCreated()->assertJsonPath('nominees.0.name', 'Ana Prueba');
-    $this->postJson('/api/admin/nominees', ['category_id' => $category->id, 'nominees' => [['user_id' => $user->id]]])->assertUnprocessable();
+    $nominate([['name' => 'Nobody']])->assertUnprocessable();
+    $nominate([['user_id' => 999999]])->assertUnprocessable();
+    $nominate([['user_id' => $user->id], ['user_id' => $user->id, 'name' => 'Anita']])
+        ->assertCreated()
+        ->assertJsonPath('nominees.0.name', 'Ana Prueba')
+        ->assertJsonPath('nominees.1.name', 'Anita');
+});
+
+it('nominates the same person several times, but never twice under one name', function () {
+    Sanctum::actingAs(User::factory()->admin()->create());
+    $user = User::factory()->create(['full_name' => 'Sergio Rosas']);
+    $entry = fn (?string $name = null) => ['user_id' => $user->id, 'name' => $name];
+
+    $this->postJson('/api/admin/categories', ['title' => 'Best', 'order' => 0, 'nominees' => [$entry(), $entry('Checho'), $entry('Sina')]])
+        ->assertCreated()->assertJsonCount(3, 'nominees');
+    $category = Category::first();
+    $nominate = fn (array $nominee) => $this->postJson('/api/admin/nominees', ['category_id' => $category->id, 'nominees' => [$nominee]]);
+
+    $nominate($entry())->assertUnprocessable();
+    $nominate($entry(' checho '))->assertUnprocessable();
+
+    $checho = $category->nominees()->where('name', 'Checho')->first();
+    $this->putJson("/api/admin/nominees/{$checho->id}", ['name' => 'Sina'])->assertUnprocessable();
+    $this->putJson("/api/admin/nominees/{$checho->id}", ['name' => 'Checho', 'reason' => 'Why'])->assertOk();
+    $this->putJson("/api/admin/nominees/{$checho->id}", ['name' => 'El Checho'])->assertOk()->assertJsonPath('name', 'El Checho');
+
+    Sanctum::actingAs($user);
+    $this->postJson('/api/votes', ['category_id' => $category->id, 'nominee_id' => $checho->id])->assertUnprocessable();
 });
 
 it('stops nominees from voting in their category but not in others', function () {

@@ -6,7 +6,6 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
-use Illuminate\Validation\Rule;
 
 #[Fillable(['category_id', 'user_id', 'name', 'reason', 'photo_url', 'order'])]
 class Nominee extends Model
@@ -16,8 +15,8 @@ class Nominee extends Model
     protected static function booted(): void
     {
         static::creating(function (Nominee $nominee): void {
-            if ($nominee->user_id) {
-                $nominee->name = str($nominee->user->full_name)->limit(60, '')->toString();
+            if ($nominee->user_id && blank($nominee->name)) {
+                $nominee->name = self::defaultName($nominee->user);
             }
         });
 
@@ -29,20 +28,24 @@ class Nominee extends Model
         });
     }
 
+    /** The name shown on the ballot when no other one is given. */
+    public static function defaultName(User $user): string
+    {
+        return str($user->full_name)->limit(60, '')->toString();
+    }
+
     /**
-     * Rules for a `nominees` list: the people being nominated together.
+     * Rules for a `nominees` list: the people being nominated together. The same person
+     * may appear several times in a category, under different ballot names.
      *
-     * @param  mixed  $categoryId  The existing category, or null when it is being created with them.
      * @return array<string, array<int, mixed>>
      */
-    public static function listRules(mixed $categoryId = null): array
+    public static function listRules(): array
     {
         return [
             'nominees' => ['array'],
-            'nominees.*.user_id' => [
-                'required', 'integer', 'distinct', 'exists:users,id',
-                ...($categoryId ? [Rule::unique('nominees', 'user_id')->where('category_id', $categoryId)] : []),
-            ],
+            'nominees.*.user_id' => ['required', 'integer', 'exists:users,id'],
+            'nominees.*.name' => ['nullable', 'string', 'max:60'],
             'nominees.*.reason' => ['nullable', 'string', 'max:180'],
             'nominees.*.photo_url' => ['nullable', 'string', 'max:300000'],
         ];
@@ -53,8 +56,6 @@ class Nominee extends Model
     {
         return [
             'nominees.required' => 'Elige a quién nominar',
-            'nominees.*.user_id.distinct' => 'No repitas a la misma persona',
-            'nominees.*.user_id.unique' => 'Esa persona ya está nominada en esta categoría',
         ];
     }
 
