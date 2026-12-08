@@ -67,6 +67,7 @@ class BoardController extends Controller
                 'title' => $category->title,
                 'emoji' => $category->emoji ?: '🏆',
                 'description' => $category->description ?? '',
+                'order' => (int) $category->order,
                 'nominees' => $category->nominees->map(fn (Nominee $nominee) => [
                     'id' => $nominee->id,
                     'user_id' => $nominee->user_id,
