@@ -30,17 +30,19 @@ class VoteController extends Controller
             throw ValidationException::withMessages(['category_id' => 'La votación ya está cerrada']);
         }
 
-        if (! Nominee::where('id', $data['nominee_id'])->where('category_id', $data['category_id'])->exists()) {
+        $ballot = Nominee::where('category_id', $data['category_id'])->where('on_ballot', true);
+
+        if (! (clone $ballot)->whereKey($data['nominee_id'])->exists()) {
             throw ValidationException::withMessages(['nominee_id' => 'Ese nominado no pertenece a la categoría']);
         }
 
-        if (Nominee::where('category_id', $data['category_id'])->count() < Category::MIN_NOMINEES) {
+        if ((clone $ballot)->count() < Category::MIN_NOMINEES) {
             throw ValidationException::withMessages(['category_id' => 'Esta categoría aún no tiene suficientes nominados']);
         }
 
         $user = $request->user();
 
-        if (Nominee::where('category_id', $data['category_id'])->where('user_id', $user->id)->exists()) {
+        if ((clone $ballot)->where('user_id', $user->id)->exists()) {
             throw ValidationException::withMessages(['category_id' => 'Estás nominado en esta categoría, no puedes votar en ella']);
         }
 

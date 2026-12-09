@@ -34,6 +34,40 @@ class CategoryController extends Controller
         return response()->json($category);
     }
 
+    /**
+     * Fixes who wins the category whatever the votes say: a nominee on the ballot
+     * (`nominee_id`) or someone off it (`nominee`, a person or a guest). Nobody else
+     * sees it until the results are revealed.
+     */
+    public function setSurpriseWinner(Request $request, Category $category): JsonResponse
+    {
+        $rules = [
+            'nominee_id' => ['required_without:nominee', 'nullable', 'uuid'],
+            'nominee' => ['required_without:nominee_id', 'nullable', 'array'],
+        ];
+
+        if ($request->filled('nominee')) {
+            $rules += Nominee::entryRules('nominee.');
+        }
+
+        $data = $request->validate($rules, [
+            'nominee_id.required_without' => 'Elige quién gana',
+            ...Nominee::listMessages(),
+        ]);
+
+        $winner = DB::transaction(fn () => Category::lockForUpdate()->findOrFail($category->id)->setSurpriseWinner($data));
+
+        return response()->json($winner);
+    }
+
+    /** Leaves the category to the votes again. */
+    public function clearSurpriseWinner(Category $category): JsonResponse
+    {
+        DB::transaction(fn () => Category::lockForUpdate()->findOrFail($category->id)->setSurpriseWinner(null));
+
+        return response()->json(['ok' => true]);
+    }
+
     public function destroy(Category $category): JsonResponse
     {
         $category->delete();

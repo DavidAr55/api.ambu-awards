@@ -24,6 +24,8 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('users', [UserController::class, 'index']);
         Route::put('ceremony', [Admin\CeremonyController::class, 'update']);
         Route::apiResource('categories', Admin\CategoryController::class)->only(['store', 'update', 'destroy']);
+        Route::put('categories/{category}/surprise-winner', [Admin\CategoryController::class, 'setSurpriseWinner']);
+        Route::delete('categories/{category}/surprise-winner', [Admin\CategoryController::class, 'clearSurpriseWinner']);
         Route::apiResource('nominees', Admin\NomineeController::class)->only(['store', 'update', 'destroy']);
         Route::delete('votes', [VoteController::class, 'reset']);
     });

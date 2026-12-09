@@ -7,10 +7,18 @@ use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-#[Fillable(['category_id', 'user_id', 'name', 'reason', 'photo_url', 'order'])]
+#[Fillable(['category_id', 'user_id', 'name', 'reason', 'photo_url', 'order', 'on_ballot', 'is_surprise_winner'])]
 class Nominee extends Model
 {
     use HasUuids;
+
+    protected function casts(): array
+    {
+        return [
+            'on_ballot' => 'boolean',
+            'is_surprise_winner' => 'boolean',
+        ];
+    }
 
     protected static function booted(): void
     {
@@ -21,8 +29,9 @@ class Nominee extends Model
         });
 
         // Nominees cannot vote in their own category, so a vote cast before the nomination is withdrawn.
+        // A surprise winner kept off the ballot is still free to vote.
         static::created(function (Nominee $nominee): void {
-            if ($nominee->user_id) {
+            if ($nominee->user_id && $nominee->on_ballot !== false) {
                 Vote::where('category_id', $nominee->category_id)->where('user_id', $nominee->user_id)->delete();
             }
         });
@@ -36,7 +45,8 @@ class Nominee extends Model
 
     /**
      * Rules for a `nominees` list: the people being nominated together. The same person
-     * may appear several times in a category, under different ballot names.
+     * may appear several times in a category, under different ballot names. A guest,
+     * someone without an employee number, has no user and is known only by name.
      *
      * @return array<string, array<int, mixed>>
      */
@@ -44,10 +54,22 @@ class Nominee extends Model
     {
         return [
             'nominees' => ['array'],
-            'nominees.*.user_id' => ['required', 'integer', 'exists:users,id'],
-            'nominees.*.name' => ['nullable', 'string', 'max:60'],
-            'nominees.*.reason' => ['nullable', 'string', 'max:180'],
-            'nominees.*.photo_url' => ['nullable', 'string', 'max:300000'],
+            ...self::entryRules('nominees.*.'),
+        ];
+    }
+
+    /**
+     * Rules for one person being nominated, its fields starting with `$prefix`.
+     *
+     * @return array<string, array<int, mixed>>
+     */
+    public static function entryRules(string $prefix = ''): array
+    {
+        return [
+            "{$prefix}user_id" => ['nullable', 'integer', 'exists:users,id'],
+            "{$prefix}name" => ["required_without:{$prefix}user_id", 'nullable', 'string', 'max:60'],
+            "{$prefix}reason" => ['nullable', 'string', 'max:180'],
+            "{$prefix}photo_url" => ['nullable', 'string', 'max:300000'],
         ];
     }
 
@@ -56,7 +78,15 @@ class Nominee extends Model
     {
         return [
             'nominees.required' => 'Elige a quién nominar',
+            'nominees.*.name.required_without' => 'Escribe el nombre del invitado',
+            'nominee.name.required_without' => 'Escribe el nombre del invitado',
         ];
+    }
+
+    /** Someone from outside the company, with no employee number. */
+    public function isGuest(): bool
+    {
+        return $this->user_id === null;
     }
 
     public function user(): BelongsTo

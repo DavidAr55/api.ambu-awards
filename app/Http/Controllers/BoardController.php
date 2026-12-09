@@ -11,16 +11,17 @@ use Illuminate\Http\Request;
 
 class BoardController extends Controller
 {
-    public function board(): JsonResponse
+    public function board(Request $request): JsonResponse
     {
-        return response()->json($this->loadBoard());
+        return response()->json($this->loadBoard((bool) $request->user('sanctum')?->isAdmin()));
     }
 
     public function results(Request $request): JsonResponse
     {
-        $board = $this->loadBoard();
-        $ceremony = $board['ceremony'];
         $isAdmin = (bool) $request->user('sanctum')?->isAdmin();
+        // Surprise winners stay secret until the envelopes are opened, even while results are live.
+        $board = $this->loadBoard($isAdmin || Ceremony::first()?->revealed === true);
+        $ceremony = $board['ceremony'];
 
         $mode = $ceremony?->results_mode ?? 'sealed';
         $unlocked = $isAdmin || $ceremony?->revealed === true || $mode === 'live';
@@ -45,13 +46,17 @@ class BoardController extends Controller
             $nominees = collect($category['nominees'])
                 ->map(fn (array $nominee) => [...$nominee, 'votes' => (int) ($tally[$nominee['id']] ?? 0)]);
             $top = $nominees->max('votes') ?? 0;
-            $winners = $top > 0 ? $nominees->where('votes', $top)->pluck('name')->values() : collect();
+            $votedWinners = $top > 0 ? $nominees->where('votes', $top)->pluck('name')->values() : collect();
+            $surprise = $category['surpriseWinner'] ?? null;
+            $winners = $surprise ? collect([$surprise['name']]) : $votedWinners;
 
             return [
                 ...$category,
                 'nominees' => $nominees->values(),
                 'totalVotes' => $nominees->sum('votes'),
                 'winners' => $winners,
+                // Who the votes chose, which differs from `winners` when there is a surprise winner.
+                'votedWinners' => $votedWinners,
                 'tie' => $winners->count() > 1,
             ];
         });
@@ -59,28 +64,43 @@ class BoardController extends Controller
         return response()->json($summary + ['locked' => false, 'categories' => $categories]);
     }
 
-    private function loadBoard(): array
+    /** @param  bool  $withSurprises  Whether to tell who the surprise winners are. */
+    private function loadBoard(bool $withSurprises = false): array
     {
-        $categories = Category::with('nominees')->orderBy('order')->orderBy('title')->get()
+        $categories = Category::with($withSurprises ? ['nominees', 'surpriseWinner'] : ['nominees'])
+            ->orderBy('order')->orderBy('title')->get()
             ->map(fn (Category $category) => [
                 'id' => $category->id,
                 'title' => $category->title,
                 'emoji' => $category->emoji ?: '🏆',
                 'description' => $category->description ?? '',
                 'order' => (int) $category->order,
-                'nominees' => $category->nominees->map(fn (Nominee $nominee) => [
-                    'id' => $nominee->id,
-                    'user_id' => $nominee->user_id,
-                    'name' => $nominee->name,
-                    'reason' => $nominee->reason ?? '',
-                    'photo_url' => $nominee->photo_url ?? '',
-                ])->all(),
+                'nominees' => $category->nominees->map($this->presentNominee(...))->all(),
+                ...($withSurprises ? [
+                    'surpriseWinner' => $category->surpriseWinner ? [
+                        ...$this->presentNominee($category->surpriseWinner),
+                        'on_ballot' => $category->surpriseWinner->on_ballot,
+                    ] : null,
+                ] : []),
             ])->all();
 
         return [
             'ceremony' => Ceremony::first(),
             'categories' => $categories,
-            'nomineeCount' => Nominee::count(),
+            'nomineeCount' => Nominee::where('on_ballot', true)->count(),
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    private function presentNominee(Nominee $nominee): array
+    {
+        return [
+            'id' => $nominee->id,
+            'user_id' => $nominee->user_id,
+            'guest' => $nominee->isGuest(),
+            'name' => $nominee->name,
+            'reason' => $nominee->reason ?? '',
+            'photo_url' => $nominee->photo_url ?? '',
         ];
     }
 }

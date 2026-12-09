@@ -39,7 +39,7 @@ class NomineeController extends Controller
         }
 
         DB::transaction(function () use ($nominee, $data): void {
-            if (isset($data['name'])) {
+            if (isset($data['name']) && $nominee->on_ballot) {
                 Category::lockForUpdate()->findOrFail($nominee->category_id)->ensureDistinctNames([$data['name']], $nominee->id);
             }
 
@@ -54,7 +54,8 @@ class NomineeController extends Controller
         DB::transaction(function () use ($nominee): void {
             $category = Category::lockForUpdate()->findOrFail($nominee->category_id);
 
-            if ($category->nominees()->count() <= Category::MIN_NOMINEES) {
+            // Someone off the ballot is only there as the surprise winner, and leaves the ballot as it was.
+            if ($nominee->on_ballot && $category->nominees()->count() <= Category::MIN_NOMINEES) {
                 throw ValidationException::withMessages([
                     'nominees' => 'La categoría necesita al menos dos nominados: agrega a otra persona antes de quitar esta',
                 ]);

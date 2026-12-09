@@ -111,14 +111,13 @@ it('requires at least two nominees to create, keep and vote a category', functio
     $this->postJson('/api/votes', ['category_id' => $category->id, 'nominee_id' => $last->id])->assertUnprocessable();
 });
 
-it('only nominates registered users, using their name unless another is given', function () {
+it('nominates registered users by their name unless another is given', function () {
     $category = Category::create(['title' => 'Best', 'order' => 0]);
     $user = User::factory()->admin()->create(['full_name' => 'Ana Prueba']);
     Sanctum::actingAs($user);
     $nominate = fn (array $nominees) => $this->postJson('/api/admin/nominees', ['category_id' => $category->id, 'nominees' => $nominees]);
 
-    $nominate([['name' => 'Nobody']])->assertUnprocessable();
-    $nominate([['user_id' => 999999]])->assertUnprocessable();
+    $nominate([['user_id' => 999999], ['user_id' => $user->id]])->assertUnprocessable();
     $nominate([['user_id' => $user->id], ['user_id' => $user->id, 'name' => 'Anita']])
         ->assertCreated()
         ->assertJsonPath('nominees.0.name', 'Ana Prueba')
@@ -231,4 +230,79 @@ it('cascades deletes from category to nominees and votes', function () {
 
     expect(Nominee::count())->toBe(0);
     $this->getJson('/api/results')->assertJsonPath('totalVotes', 0);
+});
+
+it('nominates guests, who have no employee number, by the name given', function () {
+    $category = Category::create(['title' => 'Best', 'order' => 0]);
+    Sanctum::actingAs(User::factory()->admin()->create());
+    $nominate = fn (array $nominees) => $this->postJson('/api/admin/nominees', ['category_id' => $category->id, 'nominees' => $nominees]);
+
+    $nominate([['name' => 'Tío Juan'], ['name' => '']])->assertUnprocessable()->assertJsonValidationErrors('nominees.1.name');
+    $nominate([['name' => 'Tío Juan'], ['name' => 'tío juan ']])->assertUnprocessable();
+    $nominate([['name' => 'Tío Juan', 'reason' => 'Why'], ['user_id' => User::factory()->create()->id]])
+        ->assertCreated()->assertJsonPath('nominees.0.user_id', null)->assertJsonPath('nominees.0.name', 'Tío Juan');
+
+    $this->getJson('/api/board')->assertJsonPath('categories.0.nominees.0.guest', true)->assertJsonPath('categories.0.nominees.1.guest', false);
+
+    $guest = $category->nominees()->first();
+    $this->putJson("/api/admin/nominees/{$guest->id}", ['name' => ''])->assertOk()->assertJsonPath('name', 'Tío Juan');
+
+    Sanctum::actingAs(User::factory()->create());
+    $this->postJson('/api/votes', ['category_id' => $category->id, 'nominee_id' => $guest->id])->assertOk();
+});
+
+it('fixes a surprise winner from the ballot or off it, kept secret until revealed', function () {
+    $category = Category::create(['title' => 'Best', 'order' => 0]);
+    $a = Nominee::create(['category_id' => $category->id, 'name' => 'A']);
+    $b = Nominee::create(['category_id' => $category->id, 'name' => 'B']);
+    $ceremony = Ceremony::create(['title' => 'Gala', 'results_mode' => 'live']);
+    Sanctum::actingAs($voter = User::factory()->create());
+    $this->postJson('/api/votes', ['category_id' => $category->id, 'nominee_id' => $a->id])->assertOk();
+    $winner = "/api/admin/categories/{$category->id}/surprise-winner";
+    $this->putJson($winner, ['nominee_id' => $b->id])->assertForbidden();
+
+    Sanctum::actingAs($admin = User::factory()->admin()->create());
+    $this->putJson($winner, [])->assertUnprocessable();
+    $this->putJson($winner, ['nominee' => ['reason' => 'Why']])->assertUnprocessable();
+    $this->putJson($winner, ['nominee_id' => Nominee::create(['category_id' => Category::create(['title' => 'X'])->id, 'name' => 'X'])->id])
+        ->assertUnprocessable();
+
+    // From the ballot: the votes no longer decide.
+    $this->putJson($winner, ['nominee_id' => $b->id])->assertOk();
+    $this->getJson('/api/results')
+        ->assertJsonPath('categories.0.winners', ['B'])
+        ->assertJsonPath('categories.0.votedWinners', ['A'])
+        ->assertJsonPath('categories.0.surpriseWinner.on_ballot', true);
+    $this->getJson('/api/board')->assertJsonPath('categories.0.surpriseWinner.name', 'B');
+
+    // Off the ballot: a guest nobody could vote for, replacing the previous winner.
+    $this->putJson($winner, ['nominee' => ['name' => 'Tío Juan', 'reason' => 'Sorpresa']])->assertOk();
+    $guest = Nominee::where('is_surprise_winner', true)->sole();
+    expect($guest->name)->toBe('Tío Juan')->and($guest->on_ballot)->toBeFalse()->and($b->fresh()->is_surprise_winner)->toBeFalse();
+    $this->getJson('/api/results')
+        ->assertJsonPath('categories.0.winners', ['Tío Juan'])
+        ->assertJsonPath('categories.0.surpriseWinner.on_ballot', false)
+        ->assertJsonCount(2, 'categories.0.nominees');
+
+    // Someone off the ballot can still vote in the category.
+    $this->putJson($winner, ['nominee' => ['user_id' => $voter->id]])->assertOk()->assertJsonPath('name', $voter->full_name);
+    expect(Nominee::find($guest->id))->toBeNull();
+
+    // Voters see neither the winner nor who is off the ballot, even with live results, until revealed.
+    Sanctum::actingAs($voter);
+    $this->getJson('/api/votes/mine')->assertExactJson([$category->id => $a->id]);
+    $offBallot = Nominee::where('on_ballot', false)->sole();
+    $this->postJson('/api/votes', ['category_id' => $category->id, 'nominee_id' => $offBallot->id])->assertUnprocessable();
+    $this->getJson('/api/board')->assertJsonCount(2, 'categories.0.nominees')->assertJsonMissingPath('categories.0.surpriseWinner');
+    $this->getJson('/api/results')->assertJsonPath('categories.0.winners', ['A'])->assertJsonMissingPath('categories.0.surpriseWinner');
+    expect($this->getJson('/api/board')->json('nomineeCount'))->toBe(3);
+
+    $ceremony->update(['revealed' => true]);
+    $this->getJson('/api/results')->assertJsonPath('categories.0.winners', [$voter->full_name]);
+
+    // Cleared, the votes decide again and whoever was off the ballot is gone.
+    Sanctum::actingAs($admin);
+    $this->deleteJson($winner)->assertOk();
+    $this->getJson('/api/results')->assertJsonPath('categories.0.winners', ['A'])->assertJsonPath('categories.0.surpriseWinner', null);
+    expect(Nominee::count())->toBe(3);
 });
