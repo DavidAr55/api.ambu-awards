@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Category;
+use App\Models\CategorySong;
 use App\Models\Ceremony;
 use App\Models\Nominee;
 use App\Models\Vote;
@@ -67,7 +68,8 @@ class BoardController extends Controller
     /** @param  bool  $withSurprises  Whether to tell who the surprise winners are. */
     private function loadBoard(bool $withSurprises = false): array
     {
-        $categories = Category::with($withSurprises ? ['nominees', 'surpriseWinner'] : ['nominees'])
+        $relations = ['nominees', 'song' => fn ($query) => $query->select(CategorySong::SUMMARY)];
+        $categories = Category::with($withSurprises ? [...$relations, 'surpriseWinner'] : $relations)
             ->orderBy('order')->orderBy('title')->get()
             ->map(fn (Category $category) => [
                 'id' => $category->id,
@@ -76,6 +78,7 @@ class BoardController extends Controller
                 'description' => $category->description ?? '',
                 'order' => (int) $category->order,
                 'nominees' => $category->nominees->map($this->presentNominee(...))->all(),
+                'song' => $category->song?->summary(),
                 ...($withSurprises ? [
                     'surpriseWinner' => $category->surpriseWinner ? [
                         ...$this->presentNominee($category->surpriseWinner),

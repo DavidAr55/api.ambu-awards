@@ -3,6 +3,7 @@
 use App\Http\Controllers\Admin;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\BoardController;
+use App\Http\Controllers\CategorySongController;
 use App\Http\Controllers\UserController;
 use App\Http\Controllers\VoteController;
 use Illuminate\Support\Facades\Route;
@@ -11,6 +12,7 @@ Route::post('login', [AuthController::class, 'login'])->middleware('throttle:30,
 
 Route::get('board', [BoardController::class, 'board']);
 Route::get('results', [BoardController::class, 'results']);
+Route::get('categories/{category}/song', [CategorySongController::class, 'show']);
 
 Route::middleware('auth:sanctum')->group(function () {
     Route::get('me', [AuthController::class, 'me']);
@@ -26,6 +28,8 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::apiResource('categories', Admin\CategoryController::class)->only(['store', 'update', 'destroy']);
         Route::put('categories/{category}/surprise-winner', [Admin\CategoryController::class, 'setSurpriseWinner']);
         Route::delete('categories/{category}/surprise-winner', [Admin\CategoryController::class, 'clearSurpriseWinner']);
+        Route::put('categories/{category}/song', [CategorySongController::class, 'update']);
+        Route::delete('categories/{category}/song', [CategorySongController::class, 'destroy']);
         Route::apiResource('nominees', Admin\NomineeController::class)->only(['store', 'update', 'destroy']);
         Route::delete('votes', [VoteController::class, 'reset']);
     });

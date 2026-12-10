@@ -306,3 +306,37 @@ it('fixes a surprise winner from the ballot or off it, kept secret until reveale
     $this->getJson('/api/results')->assertJsonPath('categories.0.winners', ['A'])->assertJsonPath('categories.0.surpriseWinner', null);
     expect(Nominee::count())->toBe(3);
 });
+
+it('gives a category a song clip that everyone can play and only organizers can change', function () {
+    $category = Category::create(['title' => 'Best', 'order' => 0]);
+    $song = "/api/admin/categories/{$category->id}/song";
+    $clip = ['title' => 'Eye of the Tiger', 'duration' => 30.5, 'audio' => 'data:audio/mpeg;base64,'.base64_encode('ID3 fake mp3')];
+
+    Sanctum::actingAs(User::factory()->create());
+    $this->putJson($song, $clip)->assertForbidden();
+
+    Sanctum::actingAs(User::factory()->admin()->create());
+    $this->putJson($song, [...$clip, 'audio' => 'data:audio/wav;base64,'.base64_encode('RIFF')])->assertUnprocessable();
+    $this->putJson($song, [...$clip, 'audio' => 'data:audio/mpeg;base64,not base64!'])->assertUnprocessable();
+    $this->putJson($song, [...$clip, 'duration' => 120])->assertUnprocessable();
+    $this->getJson("/api/categories/{$category->id}/song")->assertNotFound();
+    $this->getJson('/api/board')->assertJsonPath('categories.0.song', null);
+
+    $first = $this->putJson($song, $clip)->assertOk()->assertJsonPath('title', 'Eye of the Tiger')->json('version');
+
+    // The board names the clip without carrying the audio; the audio has its own cacheable URL.
+    $this->getJson('/api/board')
+        ->assertJsonPath('categories.0.song', ['title' => 'Eye of the Tiger', 'duration' => 30.5, 'version' => $first])
+        ->assertJsonMissingPath('categories.0.song.audio');
+    $this->getJson('/api/results')->assertJsonPath('categories.0.song.version', $first);
+    $response = $this->get("/api/categories/{$category->id}/song")->assertOk()->assertHeader('Content-Type', 'audio/mpeg');
+    expect($response->getContent())->toBe('ID3 fake mp3');
+
+    // Replacing it changes the version, so cached copies are not reused.
+    $second = $this->putJson($song, [...$clip, 'title' => 'Otra'])->assertOk()->json('version');
+    expect($second)->not->toBe($first);
+
+    $this->deleteJson($song)->assertOk();
+    $this->getJson('/api/board')->assertJsonPath('categories.0.song', null);
+    $this->getJson("/api/categories/{$category->id}/song")->assertNotFound();
+});

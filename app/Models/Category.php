@@ -29,6 +29,12 @@ class Category extends Model
         return $this->hasOne(Nominee::class)->where('is_surprise_winner', true);
     }
 
+    /** The clip that plays in this category, if it has one. */
+    public function song(): HasOne
+    {
+        return $this->hasOne(CategorySong::class);
+    }
+
     /**
      * Appends nominees after the current ones, keeping the total at the minimum or above.
      * Call it inside a transaction.
