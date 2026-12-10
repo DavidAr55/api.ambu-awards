@@ -347,3 +347,38 @@ it('gives a category a song clip that everyone can play and only organizers can 
     $this->getJson("/api/categories/{$category->id}/song")->assertNotFound();
     $this->patchJson($song, ['title' => 'Nada'])->assertNotFound();
 });
+
+it('tells organizers who has voted without revealing anyone\'s choices', function () {
+    $open = Category::create(['title' => 'Open', 'order' => 0]);
+    $other = Category::create(['title' => 'Other', 'order' => 1]);
+    $empty = Category::create(['title' => 'Not enough nominees', 'order' => 2]);
+    [$ana, $beto, $carla] = [
+        User::factory()->create(['full_name' => 'Ana']),
+        User::factory()->create(['full_name' => 'Beto']),
+        User::factory()->create(['full_name' => 'Carla']),
+    ];
+    $ana_nominee = Nominee::create(['category_id' => $open->id, 'user_id' => $ana->id, 'name' => 'Ana']);
+    Nominee::create(['category_id' => $open->id, 'name' => 'Guest']);
+    $x = Nominee::create(['category_id' => $other->id, 'name' => 'X']);
+    Nominee::create(['category_id' => $other->id, 'name' => 'Y']);
+    Nominee::create(['category_id' => $empty->id, 'name' => 'Alone']);
+
+    Sanctum::actingAs($beto);
+    $this->postJson('/api/votes', ['category_id' => $open->id, 'nominee_id' => $ana_nominee->id])->assertOk();
+    $this->postJson('/api/votes', ['category_id' => $other->id, 'nominee_id' => $x->id])->assertOk();
+    Sanctum::actingAs($ana);
+    $this->postJson('/api/votes', ['category_id' => $other->id, 'nominee_id' => $x->id])->assertOk();
+
+    $this->getJson('/api/admin/voters')->assertForbidden();
+
+    Sanctum::actingAs(User::factory()->admin()->create(['full_name' => 'Zoe']));
+    $voters = collect($this->getJson('/api/admin/voters')->assertOk()->json('voters'))->keyBy('name');
+
+    // Ana is nominated in "Open", so her ballot is just "Other" and she has finished it.
+    expect($voters['Ana'])->toMatchArray(['votes' => 1, 'ballot' => 1])
+        ->and($voters['Beto'])->toMatchArray(['votes' => 2, 'ballot' => 2])
+        ->and($voters['Carla'])->toMatchArray(['votes' => 0, 'ballot' => 2, 'lastVoteAt' => null])
+        ->and($voters['Beto']['lastVoteAt'])->not->toBeNull()
+        ->and($voters['Beto'])->not->toHaveKey('nominee_id')
+        ->and($voters->keys()->all())->toBe(['Ana', 'Beto', 'Carla', 'Zoe']);
+});

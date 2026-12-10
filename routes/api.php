@@ -24,6 +24,7 @@ Route::middleware('auth:sanctum')->group(function () {
     // Organizers (the admin role) manage the ballot; every signed-in user can vote.
     Route::middleware('admin')->prefix('admin')->group(function () {
         Route::get('users', [UserController::class, 'index']);
+        Route::get('voters', [Admin\VoterController::class, 'index']);
         Route::put('ceremony', [Admin\CeremonyController::class, 'update']);
         Route::apiResource('categories', Admin\CategoryController::class)->only(['store', 'update', 'destroy']);
         Route::put('categories/{category}/surprise-winner', [Admin\CategoryController::class, 'setSurpriseWinner']);
