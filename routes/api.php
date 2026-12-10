@@ -29,6 +29,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::put('categories/{category}/surprise-winner', [Admin\CategoryController::class, 'setSurpriseWinner']);
         Route::delete('categories/{category}/surprise-winner', [Admin\CategoryController::class, 'clearSurpriseWinner']);
         Route::put('categories/{category}/song', [CategorySongController::class, 'update']);
+        Route::patch('categories/{category}/song', [CategorySongController::class, 'rename']);
         Route::delete('categories/{category}/song', [CategorySongController::class, 'destroy']);
         Route::apiResource('nominees', Admin\NomineeController::class)->only(['store', 'update', 'destroy']);
         Route::delete('votes', [VoteController::class, 'reset']);

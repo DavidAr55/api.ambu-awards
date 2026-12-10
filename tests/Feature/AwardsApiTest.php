@@ -336,7 +336,14 @@ it('gives a category a song clip that everyone can play and only organizers can 
     $second = $this->putJson($song, [...$clip, 'title' => 'Otra'])->assertOk()->json('version');
     expect($second)->not->toBe($first);
 
+    // Renaming keeps the audio and its version.
+    $this->patchJson($song, ['title' => ''])->assertUnprocessable();
+    $this->patchJson($song, ['title' => 'De Madrugá'])->assertOk()->assertJsonPath('version', $second);
+    $this->getJson('/api/board')->assertJsonPath('categories.0.song.title', 'De Madrugá');
+    expect($this->get("/api/categories/{$category->id}/song")->getContent())->toBe('ID3 fake mp3');
+
     $this->deleteJson($song)->assertOk();
     $this->getJson('/api/board')->assertJsonPath('categories.0.song', null);
     $this->getJson("/api/categories/{$category->id}/song")->assertNotFound();
+    $this->patchJson($song, ['title' => 'Nada'])->assertNotFound();
 });

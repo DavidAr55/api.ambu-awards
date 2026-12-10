@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Category;
+use App\Models\CategorySong;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -51,6 +52,15 @@ class CategorySongController extends Controller
 
             return $category->song()->create($data);
         });
+
+        return response()->json($song->summary());
+    }
+
+    /** Renames the clip without uploading it again. */
+    public function rename(Request $request, Category $category): JsonResponse
+    {
+        $song = $category->song()->select(CategorySong::SUMMARY)->firstOrFail();
+        $song->update($request->validate(['title' => ['required', 'string', 'max:120']]));
 
         return response()->json($song->summary());
     }
